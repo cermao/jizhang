@@ -4,6 +4,8 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#E9F3FA">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0IiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IuaUkumSsei1sOi1tyI+IDxyZWN0IHg9IjMuMiIgeT0iMy4yIiB3aWR0aD0iNTcuNiIgaGVpZ2h0PSI1Ny42IiByeD0iMTYuNSIgZmlsbD0iI0ZGREU3QSIgc3Ryb2tlPSIjMTYxQTIwIiBzdHJva2Utd2lkdGg9IjYuNCIvPiA8ZyBmaWxsPSJub25lIiBzdHJva2U9IiMxNjFBMjAiIHN0cm9rZS13aWR0aD0iNiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4gPHBhdGggZD0iTTIxLjUgMTcuOCBMMzIgMzAuNCIvPiA8cGF0aCBkPSJNNDIuNSAxNy44IEwzMiAzMC40Ii8+IDxwYXRoIGQ9Ik0zMiAyOS40IEwzMiA0Ni42Ii8+IDwvZz4gPGcgc3Ryb2tlPSIjMTYxQTIwIiBzdHJva2Utd2lkdGg9IjUuMiIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4gPGxpbmUgeDE9IjIyIiB5MT0iMzMuNCIgeDI9IjQyIiB5Mj0iMzMuNCIvPiA8bGluZSB4MT0iMjIiIHkxPSI0MS42IiB4Mj0iNDIiIHkyPSI0MS42Ii8+IDwvZz4gPC9zdmc+">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
 <title>攒钱走起 · 个人记账本</title>
 <script>
   (function () {
@@ -4517,11 +4519,12 @@ table.tbl td .mini { font-family: var(--mono); font-size: 10px; }
     var since = Math.max(0, (SY.lastSync || 0) - 10 * 60000);
     var dirty = allRecs().filter(function (r) { return (r.updatedAt || r.createdAt || 0) > since; });
     var cfgDirty = (state.cfgAt || 0) > since;
-    var token = null;
+    var token = null, pushed = 0;
 
     return ensureToken().then(function (t) {
       token = t;
-      return dirty.length ? pushRecords(token, dirty) : null;
+      if (!dirty.length) return null;
+      return pushRecords(token, dirty).then(function () { pushed = dirty.length; });
     }).then(function () {
       return cfgDirty ? pushCfg(token) : null;
     }).then(function () {
@@ -4539,15 +4542,19 @@ table.tbl td .mini { font-family: var(--mono); font-size: 10px; }
       if (res.changed || res.cfg) renderAll();
       renderSync();
       if (!opt.silent) {
-        toast(res.changed || res.cfg
-          ? '同步完成：更新 ' + res.changed + ' 笔记录'
-          : '已是最新', '⇄');
+        var parts = [];
+        if (pushed) parts.push('上传 ' + pushed + ' 笔');
+        if (res.changed) parts.push('拉回 ' + res.changed + ' 笔');
+        toast(parts.length ? '同步完成：' + parts.join('，') : '已是最新', '⇄');
       }
-      return { ok: true, changed: res.changed };
+      return { ok: true, changed: res.changed, pushed: pushed };
     }).catch(function (e) {
       _syRunning = false; SY.busy = false;
-      SY.err = (e && e.message) || '同步失败';
-      if (e && (e.status === 401 || e.status === 403)) { SY.session = null; persistSync(); }
+      var msg = (e && e.message) || '同步失败';
+      // 公钥/权限问题不该把登录态一起清掉，否则用户以为被踢下线了
+      var keyIssue = /api key|apikey|invalid jwt|no api key|jwt malformed/i.test(msg);
+      SY.err = keyIssue ? '公钥无效：确认复制的是 Publishable key 完整一串（不是 Secret key）' : msg;
+      if (e && (e.status === 401 || e.status === 403) && !keyIssue) { SY.session = null; persistSync(); }
       renderSync();
       if (!opt.silent) toast('同步失败：' + SY.err, '⚠️');
       return { ok: false, msg: SY.err };
